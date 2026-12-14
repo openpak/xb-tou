@@ -5,13 +5,17 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -73,5 +77,16 @@ func run() error {
 	}
 	xbfeature.Register(s, xbfeature.LogHTTP(srv))
 	log.Printf("xb-tou listening on %s (content %q)", lis.Addr(), os.Getenv("XB_TOU_CONTENT_DIR"))
-	return s.Serve(lis)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errs := make(chan error, 1)
+	go func() { errs <- s.Serve(lis) }()
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+	}
+	stop()
+	drain(6*time.Second, s)
+	return nil
 }
